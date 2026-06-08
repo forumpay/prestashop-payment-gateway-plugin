@@ -92,6 +92,16 @@ class Configuration
     }
 
     /**
+     *  Returns url to Webhook api depending.
+     *
+     * @return string|null
+     */
+    public function getWebhookUrl()
+    {
+        return $this->configuration->get(ConfigurationDataConfiguration::FORUMPAY_WEBHOOK_URL, null);
+    }
+
+    /**
      * Return weather or not zero confirmation is checked in settings
      *
      * @return bool
@@ -101,4 +111,113 @@ class Configuration
         return $this->configuration->get(ConfigurationDataConfiguration::FORUMPAY_ACCEPT_ZERO_CONFIRMATIONS, false);
     }
 
+    /**
+     * If set to true, confirms to automatically accept payments that are less than the total order amount
+     *
+     * @return bool
+     */
+    public function getAcceptUnderpayment(): bool
+    {
+        return $this->configuration->get(ConfigurationDataConfiguration::FORUMPAY_ACCEPT_UNDERPAYMENT, false);
+    }
+
+    /**
+     * Returns maximum percentage of the order total that can be underpaid
+     *
+     * @return int|string
+     */
+    public function getAcceptUnderpaymentThreshold()
+    {
+        return $this->configuration->get(ConfigurationDataConfiguration::FORUMPAY_ACCEPT_UNDERPAYMENT_THRESHOLD, '');
+    }
+
+    /**
+     * If set to true, returns modified order total with underpayments as a separate and negative fee
+     *
+     * @return bool
+     */
+    public function getAcceptUnderpaymentModifyOrderTotal(): bool
+    {
+        return $this->configuration->get(ConfigurationDataConfiguration::FORUMPAY_ACCEPT_UNDERPAYMENT_MODIFY_ORDER_TOTAL, false);
+    }
+
+    /**
+     * Returns a description for the underpayment fee
+     *
+     * @return string
+     */
+    public function getAcceptUnderpaymentModifyOrderTotalDescription(): string
+    {
+        return $this->configuration->get(ConfigurationDataConfiguration::FORUMPAY_ACCEPT_UNDERPAYMENT_MODIFY_ORDER_TOTAL_DESCRIPTION, '');
+    }
+
+    /**
+     * If set to true, confirms to automatically accept payments that exceed the total order amount
+     *
+     * @return bool
+     */
+    public function getAcceptOverpayment(): bool
+    {
+        return $this->configuration->get(ConfigurationDataConfiguration::FORUMPAY_ACCEPT_OVERPAYMENT, false);
+    }
+
+    /**
+     * Returns maximum percentage of the order total that can be overpaid
+     *
+     * @return int|string
+     */
+    public function getAcceptOverpaymentThreshold()
+    {
+        return $this->configuration->get(ConfigurationDataConfiguration::FORUMPAY_ACCEPT_OVERPAYMENT_THRESHOLD, '');
+    }
+
+    /**
+     * If set to true, returns modified order total with overpayments as a separate and positive fee
+     *
+     * @return bool
+     */
+    public function getAcceptOverpaymentModifyOrderTotal(): bool
+    {
+        return $this->configuration->get(ConfigurationDataConfiguration::FORUMPAY_ACCEPT_OVERPAYMENT_MODIFY_ORDER_TOTAL, false);
+    }
+
+    /**
+     * Returns a description for the overpayment fee
+     *
+     * @return string
+     */
+    public function getAcceptOverpaymentModifyOrderTotalDescription(): string
+    {
+        return $this->configuration->get(ConfigurationDataConfiguration::FORUMPAY_ACCEPT_OVERPAYMENT_MODIFY_ORDER_TOTAL_DESCRIPTION, '');
+    }
+
+    /**
+     * If set to true, confirms to automatically accept the payment if transaction was received late and either the paid amount is similar to requested or accepting it is allowed by the other Auto-Accept conditions
+     *
+     * @return bool
+     */
+    public function getAcceptLatePayment(): bool
+    {
+        return $this->configuration->get(ConfigurationDataConfiguration::FORUMPAY_ACCEPT_LATE_PAYMENT, false);
+    }
+
+    /**
+     * Returns who pays the network processing fee
+     *
+     * @return string
+     */
+    public function getNetworkProcessingFeePaidBy(): string
+    {
+        return $this->configuration->get(ConfigurationDataConfiguration::FORUMPAY_NETWORK_PROCESSING_FEE_PAID_BY, 'payer');
+    }
+
+    /**
+     * Returns a value for the installation id
+     *
+     * @return string
+     */
+    public function getInstallationId(): string
+    {
+        return $this->configuration->get(ConfigurationDataConfiguration::FORUMPAY_INSTALLATION_ID, '');
+    }
 }

@@ -11,8 +11,11 @@ use ForumPay\PaymentGateway\PrestaShopModule\Model\CheckPayment;
 use ForumPay\PaymentGateway\PrestaShopModule\Model\Configuration;
 use ForumPay\PaymentGateway\PrestaShopModule\Model\GetCurrencyList;
 use ForumPay\PaymentGateway\PrestaShopModule\Model\GetCurrencyRate;
+use ForumPay\PaymentGateway\PrestaShopModule\Model\GetCurrencyRates;
+use ForumPay\PaymentGateway\PrestaShopModule\Model\GetWalletApps;
 use ForumPay\PaymentGateway\PrestaShopModule\Model\Payment\ForumPay;
 use ForumPay\PaymentGateway\PrestaShopModule\Model\Payment\OrderManager;
+use ForumPay\PaymentGateway\PrestaShopModule\Model\Ping;
 use ForumPay\PaymentGateway\PrestaShopModule\Model\Request;
 use ForumPay\PaymentGateway\PrestaShopModule\Model\Response;
 use ForumPay\PaymentGateway\PrestaShopModule\Model\StartPayment;
@@ -68,11 +71,15 @@ class ForumpayRestModuleFrontController extends \ModuleFrontController
         $this->routes = [
             'currencies' => new GetCurrencyList($this->forumPay, $this->logger),
             'getRate' => new GetCurrencyRate($this->forumPay, $this->logger),
+            'getRates' => new GetCurrencyRates($this->forumPay, $this->logger),
             'startPayment' => new StartPayment($this->forumPay, $this->logger),
             'checkPayment' => new CheckPayment($this->forumPay, $this->logger),
             'cancelPayment' => new CancelPayment($this->forumPay, $this->logger),
+            'ping' => new Ping($this->forumPay, $this->logger),
             'webhook' => new Webhook($this->forumPay, $this->logger),
             'restoreCart' => new RestoreCart($this->forumPay, $this->logger),
+            'syncPayment' => new CheckPayment($this->forumPay, $this->logger),
+            'getWalletApps' => new GetWalletApps($this->forumPay, $this->logger),
         ];
     }
 

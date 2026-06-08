@@ -1,0 +1,69 @@
+<?php
+
+namespace ForumPay\PaymentGateway\PrestaShopModule\Model;
+
+use ForumPay\PaymentGateway\PrestaShopModule\Exception\ApiHttpException;
+use ForumPay\PaymentGateway\PrestaShopModule\Model\Data\Rates;
+use ForumPay\PaymentGateway\PrestaShopModule\Model\Payment\ForumPay;
+use ForumPay\PaymentGateway\PrestaShopModule\Logger\ForumPayLogger;
+use ForumPay\PaymentGateway\PHPClient\Http\Exception\ApiExceptionInterface;
+
+/**
+ * @inheritdoc
+ */
+class GetCurrencyRates
+{
+    /**
+     * ForumPay payment model
+     *
+     * @var ForumPay
+     */
+    private ForumPay $forumPay;
+
+    /**
+     * @var ForumPayLogger
+     */
+    private ForumPayLogger $logger;
+
+    /**
+     * Constructor
+     *
+     * @param ForumPay $forumPay
+     * @param ForumPayLogger $logger
+     */
+    public function __construct(
+        ForumPay $forumPay,
+        ForumPayLogger $logger
+    ) {
+        $this->forumPay = $forumPay;
+        $this->logger = $logger;
+    }
+
+    public function execute(Request $request): Rates
+    {
+        try {
+            $currencies = $request->getRequired('currencies');
+            $this->logger->info('GetCurrencyRates entrypoint called.', ['currencies' => $currencies]);
+
+            $response = $this->forumPay->getRates($currencies);
+
+            $rates = new Rates(
+                $response->getPaymentId(),
+                $response->getInvoiceAmount(),
+                $response->getInvoiceCurrency(),
+                $response->getSid(),
+                $response->getCurrencies()
+            );
+
+            $this->logger->info('GetCurrencyRates entrypoint finished.');
+
+            return $rates;
+        } catch (ApiExceptionInterface $e) {
+            $this->logger->logApiException($e);
+            throw new ApiHttpException($e, 2060);
+        } catch (\Exception $e) {
+            $this->logger->critical($e->getMessage(), $e->getTrace());
+            throw new \Exception($e->getMessage(), 2110, $e);
+        }
+    }
+}

@@ -77,14 +77,68 @@ class OrderManager
      *
      * @param string $orderId
      * @param string $newStatus
+     * @param string|null $amountPaid
+     * @param string $confirmedTime
+     * @param string $overPayFeeDescription
+     * @param string $underPayFeeDescription
+     *
      * @throws OrderAlreadyConfirmedException
      */
-    public function updateOrderStatus(string $orderId, string $newStatus): void
-    {
+    public function updateOrderStatus(
+        string $orderId,
+        string $newStatus,
+        ?string $amountPaid = null,
+        string $confirmedTime = '',
+        string $overPayFeeDescription = '',
+        string $underPayFeeDescription = ''
+    ): void {
         $newStatus = strtolower($newStatus);
         $order = new \Order($orderId);
+        $orderTotal = $order->getTotalPaid();
+        $amountPaid = floatval($amountPaid);
+        $orderInvoice = \OrderInvoice::getInvoiceByNumber($order->invoice_number);
 
         if ($newStatus === 'confirmed') {
+            if ((int) $order->current_state === (int) \Configuration::get('FORUMPAY_SUCCESS_ORDER_STATUS')) {
+                return;
+            }
+
+            if (($amountPaid > $orderTotal && !empty($overPayFeeDescription)) || ($amountPaid > 0 && $amountPaid < $orderTotal && !empty($underPayFeeDescription))) {
+                $adjustment = round($amountPaid - $orderTotal, 2);
+
+                \Db::getInstance()->update(
+                    'orders',
+                    ['total_forumpay_fee' => $adjustment],
+                    'id_order = ' . (int) $order->id
+                );
+
+                $order->total_paid += $adjustment;
+                $order->total_paid_real += $adjustment;
+                $order->total_paid_tax_incl += $adjustment;
+                $order->total_paid_tax_excl += $adjustment;
+                $order->save();
+
+                if ($orderInvoice) {
+                    \Db::getInstance()->update(
+                        'order_invoice',
+                        ['total_forumpay_fee' => $adjustment],
+                        'id_order_invoice = ' . (int) $orderInvoice->id
+                    );
+                    $orderInvoice->total_paid = $order->total_paid;
+                    $orderInvoice->total_paid_tax_incl = $order->total_paid_tax_incl;
+                    $orderInvoice->total_paid_tax_excl = $order->total_paid_tax_excl;
+                    $orderInvoice->total_shipping_tax_excl = $order->total_shipping_tax_excl;
+                    $orderInvoice->total_shipping_tax_incl = $order->total_shipping_tax_incl;
+                    $orderInvoice->save();
+                }
+
+                $orderPayments = \OrderPayment::getByOrderReference($order->reference);
+                if (!empty($orderPayments)) {
+                    $orderPayments[0]->amount = $order->total_paid;
+                    $orderPayments[0]->save();
+                }
+            }
+
             $newHistory = new \OrderHistory();
             $newHistory->id_order = (int) $orderId;
             $newHistory->changeIdOrderState(

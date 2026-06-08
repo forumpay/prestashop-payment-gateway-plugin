@@ -51,6 +51,8 @@ class CheckPayment
 
             $this->logger->info('CheckPayment entrypoint called.', ['paymentId' => $paymentId]);
 
+            $stateBefore = $this->forumPay->getOrderCurrentState($paymentId);
+
             /** @var CheckPaymentResponse $response */
             $response = $this->forumPay->checkPayment($paymentId);
 
@@ -73,6 +75,7 @@ class CheckPayment
                 $response->getType(),
                 $response->getInvoiceCurrency(),
                 $response->getAmount(),
+                $response->getOriginalAmount(),
                 $response->getMinConfirmations(),
                 $response->isAcceptZeroConfirmations(),
                 $response->isRequireKytForConfirmation(),
@@ -92,7 +95,14 @@ class CheckPayment
                 $response->getPrintString(),
                 $response->getState(),
                 $underPayment ?? null,
+                $response->getItemName(),
+                $response->getInvoiceSurchargeAmount(),
+                $response->getInvoiceAmountWithSurcharge(),
+                $response->getInvoiceSurchargePercent()
             );
+
+            $stateAfter = $this->forumPay->getOrderCurrentState($paymentId);
+            $paymentDetails->setOrderStatusChanged($stateBefore !== $stateAfter);
 
             $this->logger->info('CheckPayment entrypoint finished.');
 

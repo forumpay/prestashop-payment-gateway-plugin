@@ -1,0 +1,18 @@
+<div class="card mb-4">
+  <div class="card-header">
+    <h3 class="card-header-title">ForumPay</h3>
+  </div>
+  <div class="card-body">
+    <p class="order_payment_reference">
+      <span><strong>Reference:</strong></span>
+      <br/>
+      <span class="order_payment_id">{$paymentId}</span>
+    </p>
+    <span id="forumpay_fee_label" style="display:none">{$feeLabel|escape:'html'}</span>
+    <span id="forumpay_fee_amount" style="display:none">{$feeAmount|escape:'html'}</span>
+    <div>
+      <button type="button" id="forumpay_api_sync_payment" class="sync-button btn btn-primary">Sync status with ForumPay</button>
+    </div>
+  </div>
+</div>
+<script src="{$orderEdit}"></script>

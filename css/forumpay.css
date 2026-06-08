@@ -16,5 +16,19 @@
  * @copyright Since 2007 PrestaShop SA and Contributors
  * @license   https://opensource.org/licenses/AFL-3.0 Academic Free License version 3.0
  */
-.forumpay-main {
+
+/*
+ * PrestaShop-specific overrides for ForumPay Widget
+ */
+
+/* Fix button styling - PrestaShop may override button display */
+.forumpay-pgw .forumpay-pgw-button {
+  display: inline-block !important;
+  width: auto !important;
+  float: none !important;
+}
+
+/* Fix container alignment */
+.forumpay-pgw-container {
+  text-align: left !important;
 }

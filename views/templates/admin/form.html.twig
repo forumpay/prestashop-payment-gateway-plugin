@@ -21,3 +21,8 @@
     </div>
     {{ form_end(configurationForm) }}
 {% endblock %}
+
+{% block javascripts %}
+    {{ parent() }}
+    <script src="{{ asset(adminGatewaySettings) }}"></script>
+{% endblock %}

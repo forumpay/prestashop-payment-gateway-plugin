@@ -8,12 +8,16 @@ use ForumPay\PaymentGateway\PHPClient\PaymentGatewayApiInterface;
 use ForumPay\PaymentGateway\PHPClient\Response\CheckPaymentResponse;
 use ForumPay\PaymentGateway\PHPClient\Response\GetCurrencyListResponse;
 use ForumPay\PaymentGateway\PHPClient\Response\GetRateResponse;
+use ForumPay\PaymentGateway\PHPClient\Response\GetRatesResponse;
+use ForumPay\PaymentGateway\PHPClient\Response\GetWalletAppsResponse;
 use ForumPay\PaymentGateway\PHPClient\Response\GetTransactions\TransactionInvoice;
+use ForumPay\PaymentGateway\PHPClient\Response\PingResponse;
 use ForumPay\PaymentGateway\PHPClient\Response\RequestKycResponse;
 use ForumPay\PaymentGateway\PHPClient\Response\StartPaymentResponse;
 use ForumPay\PaymentGateway\PrestaShopModule\Exception\ForumPayException;
 use ForumPay\PaymentGateway\PrestaShopModule\Exception\OrderAlreadyConfirmedException;
 use ForumPay\PaymentGateway\PrestaShopModule\Model\Configuration;
+use ForumPay\PaymentGateway\PrestaShopModule\Model\Data\Payer\Payer;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -67,6 +71,52 @@ class ForumPay
     }
 
     /**
+     * Get instance identifier
+     *
+     * @return string
+     */
+    public function getInstanceIdentifier(): string
+    {
+        return sprintf(
+            '%s-%s-%s',
+            'forumpay-prestashop',
+            $this->configuration->getPluginVersion(),
+            $this->configuration->getPrestaShopVersion(),
+        );
+    }
+
+    /**
+     * Ping api to check configuration
+     *
+     * @param string $apiEnv
+     * @param string $apiKey
+     * @param string $apiSecret
+     * @param string $apiUrlOverride
+     * @param string $webhookUrl
+     *
+     * @return PingResponse
+     * @throws ApiExceptionInterface
+     */
+    public function ping(
+        string $apiEnv,
+        string $apiKey,
+        string $apiSecret,
+        string $apiUrlOverride,
+        string $webhookUrl
+    ): PingResponse
+    {
+        if (empty($apiSecret)) {
+            $apiSecret = $this->configuration->getMerchantApiSecret();
+        }
+
+        return $this->initApiClient(
+            empty($apiUrlOverride) ? $apiEnv : $apiUrlOverride,
+            $apiKey,
+            $apiSecret
+        )->ping($webhookUrl);
+    }
+
+    /**
      * Return the list of all available currencies as defined on merchant account
      *
      * @return GetCurrencyListResponse
@@ -109,6 +159,29 @@ class ForumPay
     }
 
     /**
+     * Get rates for multiple currencies
+     *
+     * @param string $currencies Comma-separated list of currency codes
+     *
+     * @return GetRatesResponse
+     *
+     * @throws \Exception
+     */
+    public function getRates(string $currencies): GetRatesResponse
+    {
+        return $this->apiClient->getRates(
+            $this->configuration->getPosId(),
+            $this->orderManager->getOrderCurrency(),
+            $this->orderManager->getOrderTotal(),
+            $currencies,
+            $this->configuration->isAcceptZeroConfirmations() ? 'true' : 'false',
+            null,
+            null,
+            null
+        );
+    }
+
+    /**
      * @return RequestKycResponse
      * @throws ApiExceptionInterface
      */
@@ -122,7 +195,8 @@ class ForumPay
      *
      * @param string $currency
      * @param string $paymentId
-     * @param string $kycPin
+     * @param string|null $kycPin
+     * @param Payer|null $payer
      * @return StartPaymentResponse
      *
      * @throws ApiExceptionInterface
@@ -130,7 +204,8 @@ class ForumPay
     public function startPayment(
         string $currency,
         string $paymentId,
-        ?string $kycPin
+        ?string $kycPin,
+        ?Payer $payer
     ): StartPaymentResponse {
         $response = $this->apiClient->startPayment(
             $this->configuration->getPosId(),
@@ -142,16 +217,23 @@ class ForumPay
             $this->configuration->isAcceptZeroConfirmations() ? 'true' : 'false',
             $this->orderManager->getOrderCustomerIpAddress(),
             $this->orderManager->getOrderCustomerEmail(),
-            $this->orderManager->getOrderCustomerId(),
-            'false',
-            '',
-            'false',
+            $this->orderManager->getOrderCustomerId() . '_' . $this->configuration->getInstallationId(),
+            $this->configuration->getAcceptUnderpayment() ? 'true' : 'false',
+            $this->calculateMinimumOrderValue($this->configuration->getAcceptUnderpayment(), $this->configuration->getAcceptUnderpaymentThreshold()),
+            $this->configuration->getAcceptOverpayment() ? 'true' : 'false',
             null,
             null,
             null,
             null,
             null,
-            $kycPin
+            $kycPin,
+            $this->configuration->getAcceptLatePayment() ? 'true' : 'false',
+            $this->configuration->getWebhookUrl(),
+            null,
+            null,
+            $this->calculateMaximumOrderValue($this->configuration->getAcceptOverpayment(), $this->configuration->getAcceptOverpaymentThreshold()),
+            $payer ? $payer->toArray() : null,
+            $this->configuration->getNetworkProcessingFeePaidBy(),
         );
 
         $orderId = \Context::getContext()->cookie->ForumPayOrderId;
@@ -170,6 +252,7 @@ class ForumPay
      * Get detailed payment information for ForumPay
      *
      * @param string $paymentId
+     * @param bool $webhookUsed
      *
      * @return CheckPaymentResponse
      *
@@ -177,7 +260,7 @@ class ForumPay
      * @throws ApiExceptionInterface
      * @throws \Exception
      */
-    public function checkPayment(string $paymentId): CheckPaymentResponse
+    public function checkPayment(string $paymentId, bool $webhookUsed = false): CheckPaymentResponse
     {
         $meta = $this->orderManager->getOrderMetaData($paymentId);
         $cryptoCurrency = $meta['currency'];
@@ -205,7 +288,7 @@ class ForumPay
             }
         }
 
-        $updatedData = array_merge($meta, $response->toArray());
+        $updatedData = array_merge($meta, $response->toArray(), $webhookUsed ? ['payment_forumpay_webhook_used' => $webhookUsed] : []);
 
         $this->orderManager->saveOrderMetaData(
             $orderId,
@@ -214,9 +297,38 @@ class ForumPay
             true
         );
 
-        $this->orderManager->updateOrderStatus($orderId, $response->getStatus());
+        $this->orderManager->updateOrderStatus(
+            $orderId,
+            $response->getStatus(),
+            $response->getInvoiceAmount(),
+            $response->getConfirmedTime() ?? '',
+            ($this->configuration->getAcceptOverpayment() && $this->configuration->getAcceptOverpaymentModifyOrderTotal())
+                ? $this->configuration->getAcceptOverpaymentModifyOrderTotalDescription()
+                : '',
+            ($this->configuration->getAcceptUnderpayment() && $this->configuration->getAcceptUnderpaymentModifyOrderTotal())
+                ? $this->configuration->getAcceptUnderpaymentModifyOrderTotalDescription()
+                : '',
+        );
 
         return $response;
+    }
+
+    /**
+     * Get the current PrestaShop order state ID for a given payment ID
+     *
+     * @param string $paymentId
+     *
+     * @return int|null
+     */
+    public function getOrderCurrentState(string $paymentId): ?int
+    {
+        $orderId = $this->orderManager->getOrderIdByPaymentId($paymentId);
+        if (!$orderId) {
+            return null;
+        }
+        $order = new \Order($orderId);
+        $state = (int) $order->current_state;
+        return $state > 0 ? $state : null;
     }
 
     /**
@@ -351,5 +463,94 @@ class ForumPay
         }
 
         return true;
+    }
+
+    /**
+     * Calculate Minimum Order Value
+     *
+     * @param bool $acceptUnderpayment
+     * @param int|string $acceptUnderpaymentThreshold
+     *
+     * @return string
+     */
+    private function calculateMinimumOrderValue(bool $acceptUnderpayment, $acceptUnderpaymentThreshold): string
+    {
+        if (!$acceptUnderpayment) {
+            return '';
+        }
+
+        if ($acceptUnderpayment === '') {
+            return '';
+        }
+
+        $maximumMissingValuePercentage = $acceptUnderpaymentThreshold;
+        $total = $this->orderManager->getOrderTotal();
+        $percentage = floatval($maximumMissingValuePercentage);
+        $minimumOrderValue = (1 - $percentage / 100) * $total;
+
+        return (string) round($minimumOrderValue, 2);
+    }
+
+    /**
+     * Calculate Maximum Order Value
+     *
+     * @param bool $acceptOverpayment
+     * @param int|string $acceptOverpaymentThreshold
+     *
+     * @return string
+     */
+    private function calculateMaximumOrderValue(bool $acceptOverpayment, $acceptOverpaymentThreshold): string
+    {
+        if (!$acceptOverpayment) {
+            return '';
+        }
+
+        if ($acceptOverpaymentThreshold === '') {
+            return '';
+        }
+
+        $maximumAddedValuePercentage = $acceptOverpaymentThreshold;
+        $total = $this->orderManager->getOrderTotal();
+        $percentage = floatval($maximumAddedValuePercentage);
+        $maximumOrderValue = (1 + $percentage / 100) * $total;
+
+        return (string) round($maximumOrderValue, 2);
+    }
+
+    /**
+     * Get wallet apps from ForumPay
+     *
+     * @return GetWalletAppsResponse
+     */
+    public function getWalletApps(): GetWalletAppsResponse
+    {
+        return $this->apiClient->getWalletApps();
+    }
+
+    /**
+     * Initialize Api Client
+     *
+     * @param string $apiUrl
+     * @param string $apiUser
+     * @param string $apiSecret
+     *
+     * @return PaymentGatewayApiInterface
+     */
+    private function initApiClient(string $apiUrl, string $apiUser, string $apiSecret): PaymentGatewayApiInterface
+    {
+        return new PaymentGatewayApi(
+            $apiUrl,
+            $apiUser,
+            $apiSecret,
+            sprintf(
+                'fp-pgw[%s] PS %s on PHP %s',
+                $this->configuration->getPluginVersion(),
+                $this->configuration->getPrestaShopVersion(),
+                phpversion()
+            ),
+            $this->configuration->getStoreLocale(),
+            null,
+            $this->psrLogger
+        );
     }
 }
