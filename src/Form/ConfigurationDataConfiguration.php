@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace ForumPay\PaymentGateway\PrestaShopModule\Form;
 
+use ForumPay\PaymentGateway\PrestaShopModule\Model\Configuration as ForumPayConfiguration;
+use PrestaShop\PrestaShop\Adapter\Configuration as ConfigurationAdapter;
 use PrestaShop\PrestaShop\Core\Configuration\DataConfigurationInterface;
 use PrestaShop\PrestaShop\Core\ConfigurationInterface;
 
@@ -14,6 +16,9 @@ final class ConfigurationDataConfiguration implements DataConfigurationInterface
     public const FORUMPAY_API_URL = 'FORUMPAY_API_URL';
     public const FORUMPAY_API_USER = 'FORUMPAY_API_USER';
     public const FORUMPAY_API_KEY = 'FORUMPAY_API_KEY';
+    public const API_SECRET_MASK = '******';
+    public const API_ENV_PRODUCTION = 'https://api.forumpay.com/pay/v2/';
+    public const API_ENV_SANDBOX = 'https://sandbox.api.forumpay.com/pay/v2/';
     public const FORUMPAY_POS_ID = 'FORUMPAY_POS_ID';
     public const FORUMPAY_WEBHOOK_URL = 'FORUMPAY_WEBHOOK_URL';
     public const FORUMPAY_API_URL_OVERRIDE = 'FORUMPAY_API_URL_OVERRIDE';
@@ -45,15 +50,30 @@ final class ConfigurationDataConfiguration implements DataConfigurationInterface
         $this->configuration = $configuration;
     }
 
+    private function credentialGuard(): ForumPayConfiguration
+    {
+        /** @var ConfigurationAdapter $adapter */
+        $adapter = $this->configuration;
+
+        return new ForumPayConfiguration($adapter, \Context::getContext());
+    }
+
     public function getConfiguration(): array
     {
         $return = [];
 
         $return['title'] = $this->configuration->get(static::FORUMPAY_TITLE);
         $return['description'] = $this->configuration->get(static::FORUMPAY_DESCRIPTION);
-        $return['api_url'] = $this->configuration->get(static::FORUMPAY_API_URL);
-        $return['api_user'] = $this->configuration->get(static::FORUMPAY_API_USER);
-        $return['api_key'] = $this->configuration->get(static::FORUMPAY_API_KEY);
+        $storedApiUrl = $this->configuration->get(static::FORUMPAY_API_URL);
+        $return['api_url'] = (is_string($storedApiUrl) && $storedApiUrl !== '')
+            ? $storedApiUrl
+            : static::API_ENV_PRODUCTION;
+        $storedUser = $this->configuration->get(static::FORUMPAY_API_USER);
+        $storedSecret = $this->configuration->get(static::FORUMPAY_API_KEY);
+        $return['api_user'] = (is_string($storedUser) && $storedUser !== '') ? $storedUser : '';
+        $return['api_key'] = (is_string($storedSecret) && $storedSecret !== '')
+            ? static::API_SECRET_MASK
+            : '';
         $return['pos_id'] = $this->configuration->get(static::FORUMPAY_POS_ID);
         $return['initial_order_status'] = $this->configuration->get(static::FORUMPAY_INITIAL_ORDER_STATUS);
         $return['cancelled_order_status'] = $this->configuration->get(static::FORUMPAY_CANCELLED_ORDER_STATUS);
@@ -96,12 +116,41 @@ final class ConfigurationDataConfiguration implements DataConfigurationInterface
             return $errors;
         }
 
+        $postedUser = trim((string) ($configuration['api_user'] ?? ''));
+        $guard = $this->credentialGuard();
+        $postedSecret = $guard->normalizePostedSecret((string) ($configuration['api_key'] ?? ''));
+        $postedApiEnv = (string) ($configuration['api_url'] ?? '');
+        $postedOverride = (string) ($configuration['api_url_override'] ?? '');
+
+        if ($postedUser === '') {
+            return ['API User is required.'];
+        }
+
+        if ($guard->requiresExplicitCredentials($postedApiEnv, $postedOverride) && $postedSecret === '') {
+            return [
+                'Enter your API Secret to change the API environment.',
+            ];
+        }
+
+        if ($postedOverride !== '' && false === filter_var($postedOverride, FILTER_VALIDATE_URL)) {
+            return [
+                sprintf(
+                    '%s %s',
+                    static::FORUMPAY_API_URL_OVERRIDE,
+                    'Custom environment URL must be valid URL.'
+                ),
+            ];
+        }
+
         $this->configuration->set(static::FORUMPAY_TITLE, $configuration['title']);
         $this->configuration->set(static::FORUMPAY_DESCRIPTION, $configuration['description']);
         $this->configuration->set(static::FORUMPAY_API_URL, $configuration['api_url']);
-        $this->configuration->set(static::FORUMPAY_API_USER, $configuration['api_user']);
 
-        $this->setApiKey($configuration);
+        $this->setApiUser($errors, $configuration);
+        $this->setApiKey($errors, $configuration);
+        if ($errors !== []) {
+            return $errors;
+        }
         $this->setPosIdField($errors, $configuration);
         $this->setWebhookUrlField($errors, $configuration);
         $this->setApiUrlOverrideField($errors, $configuration);
@@ -144,11 +193,11 @@ final class ConfigurationDataConfiguration implements DataConfigurationInterface
      */
     public function validateConfiguration(array $configuration): bool
     {
+        // api_user / api_key omitted: empty password posts may omit keys; required checks are below.
         return isset(
             $configuration['title'],
             $configuration['description'],
             $configuration['api_url'],
-            $configuration['api_user'],
             $configuration['pos_id'],
             $configuration['initial_order_status'],
             $configuration['cancelled_order_status'],
@@ -244,23 +293,38 @@ final class ConfigurationDataConfiguration implements DataConfigurationInterface
         }
     }
 
-    /**
-     * Sets Api Key if the value is not set or the existing value differs from new Api Key value,
-     * otherwise does nothing.
-     *
-     * @param array $configuration
-     * @return void
-     */
-    private function setApiKey(array &$configuration): void
+    private function setApiUser(array &$errors, array $configuration): void
     {
-        $apiKey = $configuration['api_key'];
-        $existingApiKey = $this->configuration->get(static::FORUMPAY_API_KEY);
-        if ($apiKey === null && $existingApiKey !== null) {
+        $posted = trim((string) ($configuration['api_user'] ?? ''));
+
+        if ($posted !== '') {
+            $this->configuration->set(static::FORUMPAY_API_USER, $posted);
             return;
         }
-        if ($apiKey !== null && ($existingApiKey === null || $apiKey !== $existingApiKey)) {
-            $this->configuration->set(static::FORUMPAY_API_KEY, $apiKey);
+
+        $errors[] = 'API User is required.';
+    }
+
+    private function setApiKey(array &$errors, array $configuration): void
+    {
+        $raw = trim((string) ($configuration['api_key'] ?? ''));
+        $existing = $this->configuration->get(static::FORUMPAY_API_KEY);
+        $hasExisting = is_string($existing) && $existing !== '';
+
+        if ($raw === static::API_SECRET_MASK) {
+            if ($hasExisting) {
+                return;
+            }
+            $errors[] = 'API Key is required.';
+            return;
         }
+
+        if ($raw !== '') {
+            $this->configuration->set(static::FORUMPAY_API_KEY, $raw);
+            return;
+        }
+
+        $errors[] = 'API Key is required.';
     }
 
     /**

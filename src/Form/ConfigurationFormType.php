@@ -7,7 +7,6 @@ namespace ForumPay\PaymentGateway\PrestaShopModule\Form;
 use PrestaShopBundle\Form\Admin\Type\TranslatorAwareType;
 use Symfony\Component\Form\Extension\Core\Type\ButtonType;
 use Symfony\Component\Form\Extension\Core\Type\ChoiceType;
-use Symfony\Component\Form\Extension\Core\Type\PasswordType;
 use Symfony\Component\Form\Extension\Core\Type\TextType;
 use PrestaShopBundle\Form\Admin\Type\SwitchType;
 use Symfony\Component\Form\FormBuilderInterface;
@@ -42,10 +41,10 @@ class ConfigurationFormType extends TranslatorAwareType
             ])
             ->add('api_url', ChoiceType::class, [
                 'label' => $this->trans('Environment:', 'Modules.ForumPay.Admin'),
-                'empty_data' => 'Production',
+                'empty_data' => ConfigurationDataConfiguration::API_ENV_PRODUCTION,
                 'choices' => [
-                    'Production' => 'https://api.forumpay.com/pay/v2/',
-                    'Sandbox' => 'https://sandbox.api.forumpay.com/pay/v2/',
+                    'Production' => ConfigurationDataConfiguration::API_ENV_PRODUCTION,
+                    'Sandbox' => ConfigurationDataConfiguration::API_ENV_SANDBOX,
                 ],
                 'help' => $this->trans('ForumPay environment.', 'Modules.ForumPay.Admin'),
             ])
@@ -55,17 +54,23 @@ class ConfigurationFormType extends TranslatorAwareType
                     'You can generate API key in your ForumPay Account.',
                     'Modules.ForumPay.Admin'
                 ),
+                'required' => true,
+                'empty_data' => '',
+                'attr' => [
+                    'autocomplete' => 'off',
+                ],
             ])
-            ->add('api_key', PasswordType::class, [
+            ->add('api_key', MaskedPasswordType::class, [
                 'label' => $this->trans('API Key:', 'Modules.ForumPay.Admin'),
                 'help' => $this->trans(
                     'You can generate API secret in your ForumPay Account.',
                     'Modules.ForumPay.Admin'
                 ),
                 'attr' => [
-                    'placeholder' => '*****',
+                    'autocomplete' => 'new-password',
                 ],
-                'required' => false,
+                'required' => true,
+                'empty_data' => '',
                 'always_empty' => false,
             ])
             ->add('pos_id', TextType::class, [

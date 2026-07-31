@@ -2,6 +2,7 @@
 
 namespace ForumPay\PaymentGateway\PrestaShopModule\Model;
 
+use ForumPay\PaymentGateway\PrestaShopModule\Exception\ForumPayException;
 use ForumPay\PaymentGateway\PrestaShopModule\Form\ConfigurationDataConfiguration;
 use PrestaShop\PrestaShop\Adapter\Configuration as ConfigurationAdapter;
 
@@ -48,6 +49,111 @@ class Configuration
     public function getMerchantApiSecret()
     {
         return $this->configuration->get(ConfigurationDataConfiguration::FORUMPAY_API_KEY, null);
+    }
+
+    /** Raw saved custom environment URL (not merged with Production/Sandbox). */
+    public function getApiUrlOverride(): string
+    {
+        $value = $this->configuration->get(ConfigurationDataConfiguration::FORUMPAY_API_URL_OVERRIDE, null);
+
+        return $value === null ? '' : (string) $value;
+    }
+
+    /**
+     * Saved Production/Sandbox environment URL (not the override).
+     * Empty/missing matches the form default (Production) so Test/Save do not
+     * false-positive "env changed" when FORUMPAY_API_URL was never written.
+     */
+    public function getSavedApiEnv(): string
+    {
+        $value = $this->configuration->get(ConfigurationDataConfiguration::FORUMPAY_API_URL, null);
+
+        if ($value === null || $value === false || $value === '') {
+            return ConfigurationDataConfiguration::API_ENV_PRODUCTION;
+        }
+
+        return (string) $value;
+    }
+
+    /** Trim, lowercase, strip trailing slashes. Must match JS normalizeUrl(). */
+    private function normalizeOverrideUrl(string $url): string
+    {
+        return rtrim(strtolower(trim($url)), '/');
+    }
+
+    /** Treat ****** as not provided. */
+    public function normalizePostedSecret(string $secret): string
+    {
+        $secret = trim($secret);
+
+        return $secret === ConfigurationDataConfiguration::API_SECRET_MASK ? '' : $secret;
+    }
+
+    /** True when api env or override differs from the saved value (including cleared). */
+    public function requiresExplicitCredentials(string $requestedApiEnv, string $requestedOverride): bool
+    {
+        $overrideChanged =
+            $this->normalizeOverrideUrl($requestedOverride) !== $this->normalizeOverrideUrl($this->getApiUrlOverride());
+
+        $envChanged =
+            $this->normalizeOverrideUrl($requestedApiEnv) !== $this->normalizeOverrideUrl($this->getSavedApiEnv());
+
+        return $overrideChanged || $envChanged;
+    }
+
+    private function isAllowedApiEnv(string $apiEnv): bool
+    {
+        $normalized = $this->normalizeOverrideUrl($apiEnv);
+
+        foreach ([
+            ConfigurationDataConfiguration::API_ENV_PRODUCTION,
+            ConfigurationDataConfiguration::API_ENV_SANDBOX,
+        ] as $allowed) {
+            if ($this->normalizeOverrideUrl($allowed) === $normalized) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @return array{apiUser: string, apiSecret: string}
+     * @throws ForumPayException
+     */
+    public function resolveCredentials(
+        string $apiEnv,
+        string $requestedOverride,
+        string $requestedUser,
+        string $requestedSecret
+    ): array {
+        if (!$this->isAllowedApiEnv($apiEnv)) {
+            throw new ForumPayException('Invalid API environment URL.');
+        }
+
+        $requestedUser = trim($requestedUser);
+        $rawSecret = trim($requestedSecret);
+
+        if ($requestedUser === '') {
+            throw new ForumPayException('API User is required.');
+        }
+        if ($rawSecret === '') {
+            throw new ForumPayException('API Secret is required.');
+        }
+
+        $isMask = $rawSecret === ConfigurationDataConfiguration::API_SECRET_MASK;
+        if ($this->requiresExplicitCredentials($apiEnv, $requestedOverride) && $isMask) {
+            throw new ForumPayException(
+                'Enter your API Secret to change the API environment.'
+            );
+        }
+
+        $apiSecret = $isMask ? (string) $this->getMerchantApiSecret() : $rawSecret;
+        if ($apiSecret === '') {
+            throw new ForumPayException('API Secret is required.');
+        }
+
+        return ['apiUser' => $requestedUser, 'apiSecret' => $apiSecret];
     }
 
     /**

@@ -16,6 +16,7 @@ use ForumPay\PaymentGateway\PHPClient\Response\RequestKycResponse;
 use ForumPay\PaymentGateway\PHPClient\Response\StartPaymentResponse;
 use ForumPay\PaymentGateway\PrestaShopModule\Exception\ForumPayException;
 use ForumPay\PaymentGateway\PrestaShopModule\Exception\OrderAlreadyConfirmedException;
+use ForumPay\PaymentGateway\PrestaShopModule\Exception\TransactionDetailsMissingException;
 use ForumPay\PaymentGateway\PrestaShopModule\Model\Configuration;
 use ForumPay\PaymentGateway\PrestaShopModule\Model\Data\Payer\Payer;
 use Psr\Log\LoggerInterface;
@@ -105,28 +106,38 @@ class ForumPay
         string $webhookUrl
     ): PingResponse
     {
-        if (empty($apiSecret)) {
-            $apiSecret = $this->configuration->getMerchantApiSecret();
+        $apiUrl = trim(empty($apiUrlOverride) ? $apiEnv : $apiUrlOverride);
+        if ($apiUrl === '' || filter_var($apiUrl, FILTER_VALIDATE_URL) === false) {
+            throw new ForumPayException('Invalid API environment URL.');
         }
 
-        return $this->initApiClient(
-            empty($apiUrlOverride) ? $apiEnv : $apiUrlOverride,
+        $credentials = $this->configuration->resolveCredentials(
+            $apiEnv,
+            $apiUrlOverride,
             $apiKey,
             $apiSecret
+        );
+
+        return $this->initApiClient(
+            $apiUrl,
+            $credentials['apiUser'],
+            $credentials['apiSecret']
         )->ping($webhookUrl);
     }
 
     /**
      * Return the list of all available currencies as defined on merchant account
      *
+     * @param string $orderId
+     *
      * @return GetCurrencyListResponse
      *
      * @throws ApiExceptionInterface
      * @throws \Exception
      */
-    public function getCryptoCurrencyList(): GetCurrencyListResponse
+    public function getCryptoCurrencyList(string $orderId): GetCurrencyListResponse
     {
-        $currency = $this->orderManager->getOrderCurrency();
+        $currency = $this->orderManager->getOrderCurrency($orderId);
 
         if (empty($currency)) {
             throw new \Exception('Store currency could not be determined');
@@ -138,18 +149,19 @@ class ForumPay
     /**
      * Get rate for a requested currency
      *
+     * @param string $orderId
      * @param string $currency
      *
      * @return GetRateResponse
      *
      * @throws \Exception
      */
-    public function getRate(string $currency): GetRateResponse
+    public function getRate(string $orderId, string $currency): GetRateResponse
     {
         return $this->apiClient->getRate(
             $this->configuration->getPosId(),
-            $this->orderManager->getOrderCurrency(),
-            $this->orderManager->getOrderTotal(),
+            $this->orderManager->getOrderCurrency($orderId),
+            $this->orderManager->getOrderTotal($orderId),
             $currency,
             $this->configuration->isAcceptZeroConfirmations() ? 'true' : 'false',
             null,
@@ -161,18 +173,19 @@ class ForumPay
     /**
      * Get rates for multiple currencies
      *
+     * @param string $orderId
      * @param string $currencies Comma-separated list of currency codes
      *
      * @return GetRatesResponse
      *
      * @throws \Exception
      */
-    public function getRates(string $currencies): GetRatesResponse
+    public function getRates(string $orderId, string $currencies): GetRatesResponse
     {
         return $this->apiClient->getRates(
             $this->configuration->getPosId(),
-            $this->orderManager->getOrderCurrency(),
-            $this->orderManager->getOrderTotal(),
+            $this->orderManager->getOrderCurrency($orderId),
+            $this->orderManager->getOrderTotal($orderId),
             $currencies,
             $this->configuration->isAcceptZeroConfirmations() ? 'true' : 'false',
             null,
@@ -257,12 +270,18 @@ class ForumPay
      * @return CheckPaymentResponse
      *
      * @throws ForumPayException
+     * @throws TransactionDetailsMissingException
      * @throws ApiExceptionInterface
      * @throws \Exception
      */
     public function checkPayment(string $paymentId, bool $webhookUsed = false): CheckPaymentResponse
     {
         $meta = $this->orderManager->getOrderMetaData($paymentId);
+        if ($meta === null) {
+            throw new TransactionDetailsMissingException(
+                sprintf('Transaction details not found for payment ID "%s".', $paymentId)
+            );
+        }
         $cryptoCurrency = $meta['currency'];
         $address = $meta['address'];
 
@@ -339,6 +358,7 @@ class ForumPay
      * @param string $description
      *
      * @throws ApiExceptionInterface
+     * @throws TransactionDetailsMissingException
      */
     public function cancelPaymentByPaymentId(
         string $paymentId,
@@ -346,6 +366,11 @@ class ForumPay
         string $description = ''
     ): void {
         $meta = $this->orderManager->getOrderMetaData($paymentId);
+        if ($meta === null) {
+            throw new TransactionDetailsMissingException(
+                sprintf('Transaction details not found for payment ID "%s".', $paymentId)
+            );
+        }
         $currency = $meta['currency'];
         $address = $meta['address'];
         $this->cancelPayment($paymentId, $currency, $address, $reason, $description);

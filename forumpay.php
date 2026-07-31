@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-define('FORUMPAY_VERSION', '2.2.0');
+define('FORUMPAY_VERSION', '2.3.0');
 
 use PrestaShop\PrestaShop\Core\Payment\PaymentOption;
 
@@ -31,7 +31,7 @@ class ForumPay extends PaymentModule
             'Modules.ForumPay.Admin'
         );
 
-        $this->ps_versions_compliancy = ['min' => '1.7.8', 'max' => '8.99.99'];
+        $this->ps_versions_compliancy = ['min' => '8.1.0', 'max' => '8.99.99'];
     }
 
     /**
@@ -85,6 +85,7 @@ class ForumPay extends PaymentModule
         \Configuration::updateValue('FORUMPAY_ACCEPT_ZERO_CONFIRMATIONS', true);
         \Configuration::updateValue('FORUMPAY_TITLE', 'Pay with Crypto');
         \Configuration::updateValue('FORUMPAY_DESCRIPTION', 'Pay with Crypto (by ForumPay)');
+        \Configuration::updateValue('FORUMPAY_API_URL', 'https://api.forumpay.com/pay/v2/');
         \Configuration::updateValue('FORUMPAY_INITIAL_ORDER_STATUS', 3);
         \Configuration::updateValue('FORUMPAY_CANCELLED_ORDER_STATUS', 6);
         \Configuration::updateValue('FORUMPAY_SUCCESS_ORDER_STATUS', 2);

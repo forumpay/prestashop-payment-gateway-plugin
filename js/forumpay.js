@@ -22,43 +22,50 @@ const forumPayData = function (field) {
 }
 
 const initPlugin = function () {
+  const orderId = forumPayData('forumpay-orderid');
   const config = {
     baseUrl: forumPayData('forumpay-apibase'),
 
     restGetCryptoCurrenciesUri: {
       'path': '',
       'params': {
-        'act': 'currencies'
+        'act': 'currencies',
+        'orderId': orderId,
       },
     },
     restGetRateUri: {
       'path': '',
       'params': {
-        'act': 'getRate'
+        'act': 'getRate',
+        'orderId': orderId,
       },
     },
     restGetRatesUri: {
       'path': '',
       'params': {
-        'act': 'getRates'
+        'act': 'getRates',
+        'orderId': orderId,
       },
     },
     restStartPaymentUri: {
       'path': '',
       'params': {
-        'act': 'startPayment'
+        'act': 'startPayment',
+        'orderId': orderId,
       },
     },
     restCheckPaymentUri: {
       'path': '',
       'params': {
-        'act': 'checkPayment'
+        'act': 'checkPayment',
+        'orderId': orderId,
       },
     },
     restCancelPaymentUri: {
       'path': '',
       'params': {
-        'act': 'cancelPayment'
+        'act': 'cancelPayment',
+        'orderId': orderId,
       },
     },
     restRestoreCart: {
@@ -70,7 +77,8 @@ const initPlugin = function () {
     restGetWalletAppsUri: {
       'path': '',
       'params': {
-        'act': 'getWalletApps'
+        'act': 'getWalletApps',
+        'orderId': orderId,
       }
     },
     successResultUrl: forumPayData('forumpay-returnurl'),

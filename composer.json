@@ -2,7 +2,7 @@
   "name": "forumpay/forumpay-prestashop",
   "description": "ForumPay Crypto Payments for PrestaShop",
   "type": "prestashop-module",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "license": "OSL-3.0",
   "require": {
     "php": ">=7.4",

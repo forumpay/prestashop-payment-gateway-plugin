@@ -78,6 +78,10 @@ class CheckoutTransactions
             return false;
         }
 
+        if (null === $transaction) {
+            return false;
+        }
+
         return (int) $transaction->getTransaction()['order_id'];
     }
 }

@@ -32,6 +32,11 @@ class ForumpayRestModuleFrontController extends \ModuleFrontController
     private ForumPay $forumPay;
 
     /**
+     * @var OrderManager
+     */
+    private OrderManager $orderManager;
+
+    /**
      * @var ForumPayLogger
      */
     private ForumPayLogger $logger;
@@ -55,11 +60,13 @@ class ForumpayRestModuleFrontController extends \ModuleFrontController
             ->addParser(new PrivateTokenMasker())
             ->setLogDebug((bool) \Configuration::get('FORUMPAY_LOG_DEBUG'));
 
+        $this->orderManager = new OrderManager(
+            new CheckoutTransactions()
+        );
+
         $this->forumPay = new ForumPay(
             $configuration,
-            new OrderManager(
-                new CheckoutTransactions()
-            ),
+            $this->orderManager,
             $this->logger
         );
 
@@ -96,6 +103,8 @@ class ForumpayRestModuleFrontController extends \ModuleFrontController
             $route = $request->getRequired('act');
 
             if (array_key_exists($route, $this->routes)) {
+                $this->assertRouteAccess($route, $request);
+
                 $service = $this->routes[$route];
                 $response = $service->execute(new Request());
                 if ($response !== null) {
@@ -104,6 +113,11 @@ class ForumpayRestModuleFrontController extends \ModuleFrontController
                 }
             }
         } catch (ApiHttpException $e) {
+            $response = new Response();
+            $response->setHttpResponseCode($e->getHttpCode());
+
+            $this->serializeError($e);
+        } catch (ForumPayHttpException $e) {
             $response = new Response();
             $response->setHttpResponseCode($e->getHttpCode());
 
@@ -133,6 +147,28 @@ class ForumpayRestModuleFrontController extends \ModuleFrontController
         }
 
         return null;
+    }
+
+    private function assertRouteAccess(string $route, Request $request): void
+    {
+        if (in_array($route, ['webhook', 'restoreCart'], true)) {
+            return;
+        }
+
+        if (in_array($route, ['ping', 'syncPayment'], true)) {
+            $this->orderManager->validateAdminAccess();
+            return;
+        }
+
+        $orderId = $this->orderManager->resolveOrderId($request);
+        $this->orderManager->validateOrderAccess($orderId);
+
+        if (in_array($route, ['checkPayment', 'cancelPayment'], true)) {
+            $paymentId = $request->get('payment_id');
+            if ($paymentId !== null && $paymentId !== '') {
+                $this->orderManager->validatePaymentBelongsToOrder($orderId, (string) $paymentId);
+            }
+        }
     }
 
     /**

@@ -2,8 +2,10 @@
 
 namespace ForumPay\PaymentGateway\PrestaShopModule\Model\Payment;
 
+use ForumPay\PaymentGateway\PrestaShopModule\Exception\ForumPayHttpException;
 use ForumPay\PaymentGateway\PrestaShopModule\Exception\OrderAlreadyConfirmedException;
 use ForumPay\PaymentGateway\PrestaShopModule\Model\CheckoutTransactions;
+use ForumPay\PaymentGateway\PrestaShopModule\Model\Request;
 
 /**
  * Manages internal states of the order and provides
@@ -19,25 +21,38 @@ class OrderManager
     }
 
     /**
-     * Get currency customer used when creating order
+     * Get currency for the given order
+     *
+     * @param string|null $orderId
      *
      * @return string
      */
-    public function getOrderCurrency(): string
+    public function getOrderCurrency(?string $orderId = null): string
     {
-        return \Context::getContext()->currency->iso_code;
+        if ($orderId === null || $orderId === '') {
+            $orderId = $this->getOrderId();
+        }
+
+        $order = new \Order((int) $orderId);
+        $currency = new \Currency((int) $order->id_currency);
+
+        return $currency->iso_code;
     }
 
     /**
      * Get order total by order id from db
      *
+     * @param string|null $orderId
+     *
      * @return string
      */
-    public function getOrderTotal(): string
+    public function getOrderTotal(?string $orderId = null): string
     {
-        $orderId = $this->getOrderId();
+        if ($orderId === null || $orderId === '') {
+            $orderId = $this->getOrderId();
+        }
 
-        $order = new \Order($orderId);
+        $order = new \Order((int) $orderId);
 
         return number_format($order->total_paid, 2, '.', '');
     }
@@ -207,5 +222,218 @@ class OrderManager
     public function getOrderId()
     {
         return \Context::getContext()->cookie->ForumPayOrderId;
+    }
+
+    public function validateAdminAccess(): void
+    {
+        if ($this->isAdminLoggedIn()) {
+            return;
+        }
+
+        throw new ForumPayHttpException(
+            'Access denied. Admin privileges required.',
+            4003,
+            ForumPayHttpException::HTTP_FORBIDDEN
+        );
+    }
+
+    /**
+     * Validate that the current session owns the given order.
+     *
+     * @throws ForumPayHttpException
+     */
+    public function validateOrderAccess(string $orderId): void
+    {
+        if (!$this->hasValidForumPayOrderCookie($orderId)) {
+            throw $this->accessDeniedOrder();
+        }
+
+        $order = new \Order((int) $orderId);
+        if (!\Validate::isLoadedObject($order)) {
+            throw $this->accessDeniedOrder();
+        }
+
+        $orderCustomer = new \Customer((int) $order->id_customer);
+        if (!\Validate::isLoadedObject($orderCustomer)) {
+            throw $this->accessDeniedOrder();
+        }
+
+        if (!$orderCustomer->isGuest()) {
+            if (!$this->isCustomerLoggedIn()) {
+                throw $this->accessDeniedOrder();
+            }
+
+            if ((int) $order->id_customer !== $this->getAuthenticatedCustomerId()) {
+                throw $this->accessDeniedOrder();
+            }
+
+            return;
+        }
+
+        if (!$this->hasValidGuestSession($order)) {
+            throw $this->accessDeniedOrder();
+        }
+    }
+
+    /**
+     * Check if the storefront cookie has an active registered customer session.
+     */
+    public function isCustomerLoggedIn(): bool
+    {
+        $cookie = \Context::getContext()->cookie;
+
+        if (!(int) $cookie->id_customer || !(int) $cookie->logged) {
+            return false;
+        }
+
+        if (!$cookie->isSessionAlive()) {
+            return false;
+        }
+
+        $customer = new \Customer((int) $cookie->id_customer);
+        if (!\Validate::isLoadedObject($customer) || !(int) $customer->active || $customer->isGuest()) {
+            return false;
+        }
+
+        $customer->passwd = $cookie->passwd;
+        $customer->logged = true;
+
+        return \Customer::checkPassword((int) $customer->id, $customer->passwd);
+    }
+
+    /**
+     * Get authenticated customer ID from the storefront cookie.
+     *
+     * @return int
+     */
+    public function getAuthenticatedCustomerId(): int
+    {
+        if (!$this->isCustomerLoggedIn()) {
+            return 0;
+        }
+
+        return (int) \Context::getContext()->cookie->id_customer;
+    }
+
+    public function validatePaymentBelongsToOrder(string $orderId, string $paymentId): void
+    {
+        $storedOrderId = $this->checkoutTransactions->getOrderId($paymentId);
+        if ($storedOrderId === false || (string) $storedOrderId !== (string) $orderId) {
+            throw $this->accessDeniedOrder();
+        }
+    }
+
+    public function resolveOrderId(Request $request): string
+    {
+        $requestOrderId = $request->get('orderId');
+        $cookieOrderId = $this->getCookieOrderId();
+
+        $hasRequestOrderId = $requestOrderId !== null && $requestOrderId !== '';
+
+        if ($hasRequestOrderId && $cookieOrderId !== null) {
+            if ((string) $requestOrderId !== $cookieOrderId) {
+                throw $this->accessDeniedOrder();
+            }
+
+            return (string) $requestOrderId;
+        }
+
+        if ($hasRequestOrderId) {
+            return (string) $requestOrderId;
+        }
+
+        if ($cookieOrderId !== null) {
+            return $cookieOrderId;
+        }
+
+        throw $this->accessDeniedOrder();
+    }
+
+    /**
+     * @return string|null
+     */
+    private function getCookieOrderId(): ?string
+    {
+        $cookieOrderId = $this->getOrderId();
+
+        if ($cookieOrderId === false || $cookieOrderId === null || $cookieOrderId === '') {
+            return null;
+        }
+
+        return (string) $cookieOrderId;
+    }
+
+    /**
+     * Check if ForumPayOrderId cookie matches the given order ID.
+     *
+     * @param string $orderId
+     *
+     * @return bool
+     */
+    private function hasValidForumPayOrderCookie(string $orderId): bool
+    {
+        $cookieOrderId = $this->getCookieOrderId();
+
+        return $cookieOrderId !== null && $cookieOrderId === (string) $orderId;
+    }
+
+    /**
+     * Validate guest cookie against the order.
+     *
+     * @param \Order $order
+     *
+     * @return bool
+     */
+    private function hasValidGuestSession(\Order $order): bool
+    {
+        $cookie = \Context::getContext()->cookie;
+
+        if (!(int) $cookie->id_guest) {
+            return false;
+        }
+
+        if ((int) $cookie->id_customer > 0 && (int) $cookie->id_customer !== (int) $order->id_customer) {
+            return false;
+        }
+
+        if (!empty($cookie->session_id)) {
+            return $cookie->isSessionAlive();
+        }
+
+        return true;
+    }
+
+    /**
+     * Checks if the current request is from a logged-in back-office employee.
+     * In front controllers, Context::$employee is not populated;
+     * the psAdmin cookie is read directly.
+     */
+    private function isAdminLoggedIn(): bool
+    {
+        $employee = \Context::getContext()->employee;
+        if ($employee && $employee->id && $employee->isLoggedBack()) {
+            return true;
+        }
+
+        $adminCookie = new \Cookie('psAdmin', '', (int) \Configuration::get('PS_COOKIE_LIFETIME_BO'));
+        if (!$adminCookie->id_employee) {
+            return false;
+        }
+
+        $employee = new \Employee((int) $adminCookie->id_employee);
+        if (!\Validate::isLoadedObject($employee) || !$employee->active) {
+            return false;
+        }
+
+        return $adminCookie->isSessionAlive();
+    }
+
+    private function accessDeniedOrder(): ForumPayHttpException
+    {
+        return new ForumPayHttpException(
+            'Access denied. You do not have permission to access this order.',
+            4003,
+            ForumPayHttpException::HTTP_FORBIDDEN
+        );
     }
 }

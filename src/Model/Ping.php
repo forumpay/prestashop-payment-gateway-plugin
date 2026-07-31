@@ -46,14 +46,15 @@ class Ping
 
             try {
                 $apiEnv = $request->getRequired('apiEnv');
-                $apiKey = $request->getRequired('apiKey');
-                $apiSecret = $request->getRequired('apiSecret');
                 $apiUrlOverride = $request->getRequired('apiUrlOverride');
                 $webhookUrl = $request->getRequired('webhookUrl');
             } catch (\InvalidArgumentException $e) {
                 $this->logger->error($e->getMessage(), $e->getTrace());
                 throw new ForumPayException('There has been an error, check logs for more.');
             }
+
+            $apiKey = (string) $request->get('apiKey', '');
+            $apiSecret = (string) $request->get('apiSecret', '');
 
             $response = $this->forumPay->ping($apiEnv, $apiKey, $apiSecret, $apiUrlOverride, $webhookUrl);
 
@@ -82,6 +83,9 @@ class Ping
             }
 
             return new \ForumPay\PaymentGateway\PrestaShopModule\Model\Data\Ping('OK');
+        } catch (ForumPayException $e) {
+            $this->logger->error($e->getMessage(), $e->getTrace());
+            throw $e;
         } catch (InvalidApiResponseException $e) {
             $this->logger->logApiException($e);
             throw new ForumPayHttpException($e->getMessage(), (int) 0);

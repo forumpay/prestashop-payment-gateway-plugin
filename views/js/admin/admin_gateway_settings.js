@@ -1,10 +1,6 @@
 jQuery(document).ready(function ($) {
-    let baseUrl = '';
-    if (!baseUrl) {
-        const protocol = window.location.protocol;
-        const host = window.location.host;
-        baseUrl = protocol + "//" + host + "/module/forumpay/rest?ajax&act=ping";
-    }
+    const baseUrl = window.location.protocol + '//' + window.location.host
+        + '/module/forumpay/rest?ajax&act=ping';
 
     const fields = [
         'accept_underpayment',
@@ -116,6 +112,74 @@ jQuery(document).ready(function ($) {
         toggleMerchantNotice();
     }
 
+    const SECRET_MASK = '******';
+
+    function normalizeUrl(url) {
+        url = (url || '').trim();
+        if (!url) {
+            return '';
+        }
+
+        return url.replace(/\/+$/, '').toLowerCase();
+    }
+
+    const $apiEnvField = $('#form_api_url');
+    const $apiUrlOverrideField = $('#form_api_url_override');
+    const $apiSecretField = $('#form_api_key');
+    const savedApiEnv = normalizeUrl($apiEnvField.val());
+    const savedOverrideBaseline = normalizeUrl($apiUrlOverrideField.val());
+
+    const $credentialNotice = $('<small id="forumpay-api-url-change-notice" class="form-text" style="display:none;color:#c05c60;">'
+        + 'Enter your API Secret to change the API environment.'
+        + '</small>');
+    const $secretHelp = $apiSecretField.next('small');
+    if ($secretHelp.length) {
+        $secretHelp.after($credentialNotice);
+    } else {
+        $apiSecretField.after($credentialNotice);
+    }
+
+    function envOrOverrideChanged() {
+        return normalizeUrl($apiEnvField.val()) !== savedApiEnv
+            || normalizeUrl($apiUrlOverrideField.val()) !== savedOverrideBaseline;
+    }
+
+    /** True when env/override changed and secret is still empty or ******. */
+    function credentialsMissing() {
+        if (!envOrOverrideChanged()) {
+            return false;
+        }
+        const secret = ($apiSecretField.val() || '').trim();
+        return secret === '' || secret === SECRET_MASK;
+    }
+
+    function updateCredentialNotice() {
+        $credentialNotice.toggle(credentialsMissing());
+    }
+
+    function updateTestButtonState() {
+        $('#form_api_test_button').prop('disabled', credentialsMissing());
+        updateCredentialNotice();
+    }
+
+    function blockSettingsSaveIfCredentialsMissing(e) {
+        if (!credentialsMissing()) {
+            return;
+        }
+
+        e.preventDefault();
+        $credentialNotice.show();
+        $apiSecretField.focus();
+
+        return false;
+    }
+
+    $apiEnvField.on('change', updateTestButtonState);
+    $apiUrlOverrideField.on('change input', updateTestButtonState);
+    $apiSecretField.on('input change', updateTestButtonState);
+    $apiSecretField.closest('form').on('submit', blockSettingsSaveIfCredentialsMissing);
+    updateTestButtonState();
+
     const pingButton = $('#form_api_test_button');
     pingButton.parent().css('margin', '0');
     pingButton.closest('.form-group.row').find('label').css('visibility', 'hidden');
@@ -124,28 +188,33 @@ jQuery(document).ready(function ($) {
     pingButton.on('click', function (e) {
         e.preventDefault();
 
+        if (credentialsMissing()) {
+            updateCredentialNotice();
+            $apiSecretField.focus();
+            return;
+        }
+
         var $button = $(this);
         var originalText = $button.text();
         $button.prop('disabled', true);
         $button.text('Testing ...');
 
-        // You can perform AJAX calls or other logic here
         $.ajax({
-            url: baseUrl, // This is a global variable in admin that points to admin-ajax.php
+            url: baseUrl,
             type: 'POST',
             contentType: 'application/json',
             dataType: 'json',
             data: JSON.stringify({
-                apiEnv: $('#form_api_url').val(),
+                apiEnv: $apiEnvField.val(),
                 apiKey: $('#form_api_user').val(),
-                apiSecret: $('#form_api_key').val(),
-                apiUrlOverride: $('#form_api_url_override').val(),
+                apiSecret: $apiSecretField.val(),
+                apiUrlOverride: $apiUrlOverrideField.val(),
                 webhookUrl: $('#form_webhook_url').val(),
             }),
             showLoader: true,
             success: function (response) {
-                $button.prop('disabled', false);
                 $button.text(originalText);
+                updateTestButtonState();
 
                 const {webhookSuccess, webhookPingResponse, message} = response || {};
                 const {status, duration, webhookUrl, responseCode, responseBody} = webhookPingResponse || {};
@@ -169,8 +238,8 @@ jQuery(document).ready(function ($) {
                 `);
             },
             error: function (error) {
-                $button.prop('disabled', false);
                 $button.text(originalText);
+                updateTestButtonState();
                 const now = new Date();
 
                 // Extract the UTC components
