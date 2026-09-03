@@ -28,7 +28,11 @@ class Configuration
     {
         $apiUrlOverride = $this->configuration->get(ConfigurationDataConfiguration::FORUMPAY_API_URL_OVERRIDE, null);
 
-        return $apiUrlOverride ?? $this->configuration->get(ConfigurationDataConfiguration::FORUMPAY_API_URL, null);
+        if (!empty($apiUrlOverride)) {
+            return $apiUrlOverride;
+        }
+
+        return $this->configuration->get(ConfigurationDataConfiguration::FORUMPAY_API_URL, null);
     }
 
     /**
