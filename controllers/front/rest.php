@@ -15,8 +15,8 @@ use ForumPay\PaymentGateway\PrestaShopModule\Model\GetCurrencyRates;
 use ForumPay\PaymentGateway\PrestaShopModule\Model\GetWalletApps;
 use ForumPay\PaymentGateway\PrestaShopModule\Model\Payment\ForumPay;
 use ForumPay\PaymentGateway\PrestaShopModule\Model\Payment\OrderManager;
-use ForumPay\PaymentGateway\PrestaShopModule\Model\Ping;
 use ForumPay\PaymentGateway\PrestaShopModule\Model\Request;
+use ForumPay\PaymentGateway\PrestaShopModule\Model\TestCredentials;
 use ForumPay\PaymentGateway\PrestaShopModule\Model\Response;
 use ForumPay\PaymentGateway\PrestaShopModule\Model\StartPayment;
 use ForumPay\PaymentGateway\PrestaShopModule\Model\Webhook;
@@ -82,7 +82,7 @@ class ForumpayRestModuleFrontController extends \ModuleFrontController
             'startPayment' => new StartPayment($this->forumPay, $this->logger),
             'checkPayment' => new CheckPayment($this->forumPay, $this->logger),
             'cancelPayment' => new CancelPayment($this->forumPay, $this->logger),
-            'ping' => new Ping($this->forumPay, $this->logger),
+            'testCredentials' => new TestCredentials($this->forumPay, $this->logger),
             'webhook' => new Webhook($this->forumPay, $this->logger),
             'restoreCart' => new RestoreCart($this->forumPay, $this->logger),
             'syncPayment' => new CheckPayment($this->forumPay, $this->logger),
@@ -140,7 +140,20 @@ class ForumpayRestModuleFrontController extends \ModuleFrontController
             $this->serializeError(
                 new ForumPayHttpException(
                     $e->getMessage(),
-                    $e->getCode(),
+                    (int) $e->getCode(),
+                    ForumPayHttpException::HTTP_INTERNAL_ERROR,
+                )
+            );
+        } catch (\Throwable $e) {
+            $this->logger->critical($e->getMessage(), $e->getTrace());
+
+            $response = new Response();
+            $response->setHttpResponseCode(ForumPayHttpException::HTTP_INTERNAL_ERROR);
+
+            $this->serializeError(
+                new ForumPayHttpException(
+                    'There has been an error, check logs for more.',
+                    0,
                     ForumPayHttpException::HTTP_INTERNAL_ERROR,
                 )
             );
@@ -155,7 +168,15 @@ class ForumpayRestModuleFrontController extends \ModuleFrontController
             return;
         }
 
-        if (in_array($route, ['ping', 'syncPayment'], true)) {
+        if (in_array($route, ['testCredentials', 'syncPayment'], true)) {
+            if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+                throw new ForumPayHttpException(
+                    'Method not allowed.',
+                    4005,
+                    ForumPayHttpException::HTTP_METHOD_NOT_ALLOWED
+                );
+            }
+
             $this->orderManager->validateAdminAccess();
             return;
         }

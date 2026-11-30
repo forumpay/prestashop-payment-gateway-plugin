@@ -9,9 +9,13 @@ use ForumPay\PaymentGateway\PrestaShopModule\Exception\ForumPayException;
 use ForumPay\PaymentGateway\PrestaShopModule\Exception\ForumPayHttpException;
 use ForumPay\PaymentGateway\PrestaShopModule\Logger\ForumPayLogger;
 use ForumPay\PaymentGateway\PrestaShopModule\Model\Data\WebhookPingResponse;
+use ForumPay\PaymentGateway\PrestaShopModule\Model\Payment\ApiKeyPermissionsEvaluator;
 use ForumPay\PaymentGateway\PrestaShopModule\Model\Payment\ForumPay;
 
-class Ping
+/**
+ * Test API credentials: Ping for connectivity, then /Me for permissions.
+ */
+class TestCredentials
 {
     /**
      * ForumPay payment model
@@ -39,10 +43,10 @@ class Ping
         $this->logger = $logger;
     }
 
-    public function execute(Request $request): ?\ForumPay\PaymentGateway\PrestaShopModule\Model\Data\Ping
+    public function execute(Request $request): ?\ForumPay\PaymentGateway\PrestaShopModule\Model\Data\TestCredentials
     {
         try {
-            $this->logger->info('Ping entrypoint called.');
+            $this->logger->info('TestCredentials entrypoint called.');
 
             try {
                 $apiEnv = $request->getRequired('apiEnv');
@@ -57,32 +61,36 @@ class Ping
             $apiSecret = (string) $request->get('apiSecret', '');
 
             $response = $this->forumPay->ping($apiEnv, $apiKey, $apiSecret, $apiUrlOverride, $webhookUrl);
-
             $this->logger->debug('Ping response.', ['response' => $response->toArray()]);
-            $this->logger->info('Ping entrypoint finished.');
 
-            $webhookPingResult = $response->getWebhookResult();
-
-            if ($webhookPingResult) {
-                $webhookPing = new WebhookPingResponse(
-                    $webhookPingResult['status'],
-                    $webhookPingResult['duration'],
-                    $webhookPingResult['webhook_url'],
-                    $webhookPingResult['response_code'],
-                    json_decode($webhookPingResult['response_body'])->message ?? $webhookPingResult['response_body'],
-                );
-
-                $webhookSuccess = $webhookPingResult['status'] === 'ok'
-                    && hash('sha256', $this->forumPay->getInstanceIdentifier()) === $webhookPing->getResponseBody();
-
-                return new \ForumPay\PaymentGateway\PrestaShopModule\Model\Data\Ping(
-                    'OK',
-                    $webhookSuccess ? 'OK' : 'FAILED',
-                    $webhookPing
-                );
+            $permissions = null;
+            try {
+                $permissions = $this->forumPay
+                    ->getMe($apiEnv, $apiKey, $apiSecret, $apiUrlOverride)
+                    ->getApiPermissions();
+            } catch (ApiExceptionInterface $e) {
+                $this->logger->logApiException($e);
             }
+            $permissionsStatus = ApiKeyPermissionsEvaluator::evaluate($permissions);
+            $this->logger->debug('GetMe permissions evaluated.', [
+                'permissionsStatus' => $permissionsStatus,
+                'permissions' => $permissions,
+            ]);
 
-            return new \ForumPay\PaymentGateway\PrestaShopModule\Model\Data\Ping('OK');
+            $this->logger->info('TestCredentials entrypoint finished.');
+
+            $webhookPing = WebhookPingResponse::fromArray($response->getWebhookResult());
+            $webhookSuccess = $webhookPing
+                ? $webhookPing->resolveSuccess(hash('sha256', $this->forumPay->getInstanceIdentifier()))
+                : null;
+
+            return new \ForumPay\PaymentGateway\PrestaShopModule\Model\Data\TestCredentials(
+                'OK',
+                $webhookSuccess,
+                $webhookPing,
+                $permissionsStatus,
+                $permissions
+            );
         } catch (ForumPayException $e) {
             $this->logger->error($e->getMessage(), $e->getTrace());
             throw $e;

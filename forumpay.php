@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-define('FORUMPAY_VERSION', '2.4.0');
+define('FORUMPAY_VERSION', '2.5.0');
 
 use PrestaShop\PrestaShop\Core\Payment\PaymentOption;
 
@@ -181,6 +181,7 @@ class ForumPay extends PaymentModule
 
         $template->assign([
             'paymentId' => $paymentId,
+            'adminDialog' => '/modules/forumpay/views/js/admin/dialog.js',
             'orderEdit' => '/modules/forumpay/views/js/admin/order_edit.js',
             'feeLabel' => $feeLabel,
             'feeAmount' => $feeAmount,

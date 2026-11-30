@@ -1,6 +1,31 @@
+function showForumPayAdminDialog(message, onClose) {
+    if (window.ForumPayAdminDialog) {
+        window.ForumPayAdminDialog.show(message, onClose);
+        return;
+    }
+
+    var text = '';
+    if (message && typeof message === 'object') {
+        if (message.html && window.jQuery) {
+            text = window.jQuery('<div>').html(message.html).text();
+        } else {
+            text = message.text || message.message || message.title || '';
+        }
+    } else {
+        text = message == null ? '' : String(message);
+    }
+
+    if (text) {
+        alert(text);
+    }
+    if (typeof onClose === 'function') {
+        onClose();
+    }
+}
+
 jQuery(document).ready(function ($) {
     const baseUrl = window.location.protocol + '//' + window.location.host
-        + '/module/forumpay/rest?ajax&act=ping';
+        + '/module/forumpay/rest?ajax&act=testCredentials';
 
     const fields = [
         'accept_underpayment',
@@ -113,6 +138,7 @@ jQuery(document).ready(function ($) {
     }
 
     const SECRET_MASK = '******';
+    const INVALID_URL_ERROR_CODE = 4022;
 
     function normalizeUrl(url) {
         url = (url || '').trim();
@@ -180,6 +206,149 @@ jQuery(document).ready(function ($) {
     $apiSecretField.closest('form').on('submit', blockSettingsSaveIfCredentialsMissing);
     updateTestButtonState();
 
+    const permissionNotices = {
+        MISSING_PERMISSIONS:
+            'This API key cannot sell. Create an API key with Can perform Payments (can_sell) enabled, then use that key here. Checkout will not work until then.',
+        EXCESS_PERMISSIONS:
+            'This API key has more permissions than PrestaShop needs. Create a new API key with only Can perform Payments (can_sell), then use that key here.',
+        UNKNOWN:
+            'API key permissions could not be verified.',
+    };
+
+    function escapeHtml(value) {
+        return $('<span>').text(value == null ? '' : String(value)).html();
+    }
+
+    function emphasizeSellPermission(text) {
+        const phrase = 'Can perform Payments (can_sell)';
+        const escapedPhrase = escapeHtml(phrase);
+        const replacement = '<strong>Can perform Payments</strong> (<code>can_sell</code>)';
+
+        return escapeHtml(text).split(escapedPhrase).join(replacement);
+    }
+
+    function detailLine(label, value) {
+        if (value === undefined || value === null || value === '') {
+            return '';
+        }
+
+        return '<p class="mb-1"><strong>' + escapeHtml(label) + ':</strong> ' + escapeHtml(value) + '</p>';
+    }
+
+    function buildAlertHtml(type, title, bodyHtml, spacingClass) {
+        return '<div class="alert alert-' + type + ' ' + (spacingClass || 'mb-0') + '" role="alert">' +
+            '<p class="mb-2"><strong>' + escapeHtml(title) + '</strong></p>' +
+            bodyHtml +
+            '</div>';
+    }
+
+    function buildPermissionsNotice(permissionsStatus, permissions) {
+        const notice = permissionNotices[permissionsStatus];
+        if (!notice) {
+            return '';
+        }
+
+        const enabledLine = Array.isArray(permissions)
+            ? '<p class="mb-0"><strong>Enabled permissions:</strong> ' + (
+                permissions.length > 0
+                    ? permissions.map(function (permission) {
+                        return '<code>' + escapeHtml(permission) + '</code>';
+                    }).join(', ')
+                    : '<em>none</em>'
+            ) + '</p>'
+            : '';
+        let type = 'warning';
+        if (permissionsStatus === 'MISSING_PERMISSIONS') {
+            type = 'danger';
+        } else if (permissionsStatus === 'UNKNOWN') {
+            type = 'info';
+        }
+
+        return '<div class="alert alert-' + type + ' mt-3 mb-0" role="alert">' +
+            '<p class="mb-2"><strong>API Key Permissions</strong></p>' +
+            '<p class="mb-1">' + emphasizeSellPermission(notice) + '</p>' +
+            enabledLine +
+            '</div>';
+    }
+
+    function buildConnectionHtml(response) {
+        const message = response && response.message;
+        const permissionsStatus = response && response.permissionsStatus;
+        const credentialsOk = message === 'OK';
+        const missingPermissions = permissionsStatus === 'MISSING_PERMISSIONS';
+        const isSuccess = credentialsOk && !missingPermissions;
+        const alertType = missingPermissions
+            ? 'danger'
+            : (isSuccess ? 'success' : 'warning');
+        const heading = missingPermissions
+            ? 'API Test Failed'
+            : (isSuccess ? 'API Test Successful' : 'API Test Results');
+        const status = missingPermissions
+            ? 'This API key cannot sell'
+            : (isSuccess
+                ? 'Connected to ForumPay successfully'
+                : 'Connection issues detected');
+
+        return buildAlertHtml(
+            alertType,
+            heading,
+            detailLine('Server Response', message) + detailLine('API Status', status)
+        );
+    }
+
+    // Delivery status values come from the ForumPay webhook notification (last_status).
+    function webhookFailureReason(status, responseCode) {
+        switch (status) {
+            case 'ok':
+                // Delivered with a 2xx response, but the body was not this shop's webhook reply
+                return 'Wrong response body';
+            case 'wrong_response_code':
+                return responseCode ? 'Wrong response code (HTTP ' + responseCode + ')' : 'Wrong response code';
+            case 'timeout':
+                return 'Timeout';
+            case 'connection_error':
+                return 'Connection error';
+            case 'system_error':
+                return 'System error';
+            default:
+                return 'Unknown error';
+        }
+    }
+
+    function buildWebhookHtml(response) {
+        const webhookSuccess = response && response.webhookSuccess;
+        const webhook = response && response.webhookPingResponse;
+        if (!webhookSuccess || !webhook) {
+            return '';
+        }
+
+        const isSuccess = webhookSuccess === 'OK';
+        let bodyHtml = detailLine('Webhook responded', webhookSuccess);
+
+        if (!isSuccess) {
+            bodyHtml += detailLine('Reason', webhookFailureReason(webhook.status, webhook.responseCode));
+            if (webhook.duration !== undefined && webhook.duration !== null) {
+                bodyHtml += detailLine('Duration', webhook.duration + ' seconds');
+            }
+            bodyHtml += detailLine('Webhook URL', webhook.webhookUrl);
+
+            if (webhook.responseCode) {
+                bodyHtml += detailLine('Response Code', webhook.responseCode);
+            }
+
+            if (webhook.responseBody) {
+                bodyHtml += detailLine('Response Body', webhook.responseBody);
+            }
+        }
+
+        return buildAlertHtml(
+            isSuccess ? 'success' : 'danger',
+            isSuccess ? 'Webhook Test Successful' : 'Webhook Test Failed',
+            bodyHtml,
+            'mt-3 mb-0'
+        );
+    }
+
     const pingButton = $('#form_api_test_button');
     pingButton.parent().css('margin', '0');
     pingButton.closest('.form-group.row').find('label').css('visibility', 'hidden');
@@ -216,30 +385,32 @@ jQuery(document).ready(function ($) {
                 $button.text(originalText);
                 updateTestButtonState();
 
-                const {webhookSuccess, webhookPingResponse, message} = response || {};
-                const {status, duration, webhookUrl, responseCode, responseBody} = webhookPingResponse || {};
-
-                if (!webhookSuccess || !webhookPingResponse) {
-                    alert(`Server responded: ${message}`);
-                    return;
-                }
-
-                if (webhookSuccess === 'OK') {
-                    alert(`Server responded: ${message}\n\nWebhook responded: ${webhookSuccess}`);
-                    return;
-                }
-
-                alert(`Server responded: ${response?.message}\n\nWebhook responded: ${webhookSuccess}
-                    Status: ${status}
-                    Duration: ${duration} seconds
-                    Webhook URL: ${webhookUrl}
-                    ${responseCode ? `Response Code: ${responseCode}` : ''}
-                    ${responseBody ? `Response Body: ${responseBody}` : ''}
-                `);
+                showForumPayAdminDialog({
+                    title: 'API Test Results',
+                    html: buildConnectionHtml(response) +
+                        buildPermissionsNotice(
+                            response && response.permissionsStatus,
+                            response && response.permissions
+                        ) +
+                        buildWebhookHtml(response),
+                });
             },
             error: function (error) {
                 $button.text(originalText);
                 updateTestButtonState();
+
+                if (error?.responseJSON?.code === INVALID_URL_ERROR_CODE) {
+                    showForumPayAdminDialog({
+                        title: 'API Test Error',
+                        html: buildAlertHtml(
+                            'danger',
+                            'API Test Failed',
+                            '<p class="mb-0">' + escapeHtml(error.responseJSON.message) + '</p>'
+                        )
+                    });
+                    return;
+                }
+
                 const now = new Date();
 
                 // Extract the UTC components
@@ -259,14 +430,18 @@ jQuery(document).ready(function ($) {
                     message += error.responseJSON.code + ' - ';
                 }
 
-                message += error?.responseJSON?.message ?? "Unknown error occurred. Please contact support."
+                message += error?.responseJSON?.message ?? "Unknown error occurred. Please contact support.";
 
-                message += "\n\n" + "Date: " + currentDateTimeUTC;
-                if (error?.responseJSON?.cfray_id) {
-                    message += "\n" + "Ray Id: " + error?.responseJSON?.cfray_id;
-                }
-
-                alert(message);
+                showForumPayAdminDialog({
+                    title: 'API Test Error',
+                    html: buildAlertHtml(
+                        'danger',
+                        'API Test Failed',
+                        '<p class="mb-1">' + escapeHtml(message) + '</p>' +
+                        detailLine('Date', currentDateTimeUTC) +
+                        detailLine('Ray Id', error && error.responseJSON && error.responseJSON.cfray_id)
+                    )
+                });
             }
         });
     });

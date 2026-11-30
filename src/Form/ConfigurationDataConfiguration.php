@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace ForumPay\PaymentGateway\PrestaShopModule\Form;
 
+use ForumPay\PaymentGateway\PrestaShopModule\Model\UrlValidator;
 use ForumPay\PaymentGateway\PrestaShopModule\Model\Configuration as ForumPayConfiguration;
 use PrestaShop\PrestaShop\Adapter\Configuration as ConfigurationAdapter;
 use PrestaShop\PrestaShop\Core\Configuration\DataConfigurationInterface;
@@ -121,6 +122,7 @@ final class ConfigurationDataConfiguration implements DataConfigurationInterface
         $postedSecret = $guard->normalizePostedSecret((string) ($configuration['api_key'] ?? ''));
         $postedApiEnv = (string) ($configuration['api_url'] ?? '');
         $postedOverride = (string) ($configuration['api_url_override'] ?? '');
+        $postedWebhookUrl = (string) ($configuration['webhook_url'] ?? '');
 
         if ($postedUser === '') {
             return ['API User is required.'];
@@ -132,14 +134,12 @@ final class ConfigurationDataConfiguration implements DataConfigurationInterface
             ];
         }
 
-        if ($postedOverride !== '' && false === filter_var($postedOverride, FILTER_VALIDATE_URL)) {
-            return [
-                sprintf(
-                    '%s %s',
-                    static::FORUMPAY_API_URL_OVERRIDE,
-                    'Custom environment URL must be valid URL.'
-                ),
-            ];
+        if ($postedOverride !== '' && ($error = UrlValidator::apiUrlError($postedOverride)) !== null) {
+            return [$error];
+        }
+
+        if ($postedWebhookUrl !== '' && ($error = UrlValidator::webhookUrlError($postedWebhookUrl)) !== null) {
+            return [$error];
         }
 
         $this->configuration->set(static::FORUMPAY_TITLE, $configuration['title']);
@@ -256,12 +256,9 @@ final class ConfigurationDataConfiguration implements DataConfigurationInterface
             $this->configuration->set(static::FORUMPAY_API_URL_OVERRIDE, '');
             return;
         }
-        if (false === filter_var($apiUrlOverride, FILTER_VALIDATE_URL)) {
-            $errors[] = sprintf(
-                '%s %s',
-                static::FORUMPAY_API_URL_OVERRIDE,
-                'Custom environment URL must be valid URL.'
-            );
+        $error = UrlValidator::apiUrlError((string) $apiUrlOverride);
+        if ($error !== null) {
+            $errors[] = $error;
         } else {
             $this->configuration->set(static::FORUMPAY_API_URL_OVERRIDE, $apiUrlOverride);
         }
@@ -282,12 +279,9 @@ final class ConfigurationDataConfiguration implements DataConfigurationInterface
             $this->configuration->set(static::FORUMPAY_WEBHOOK_URL, '');
             return;
         }
-        if (false === filter_var($webhookUrl, FILTER_VALIDATE_URL)) {
-            $errors[] = sprintf(
-                '%s %s',
-                static::FORUMPAY_WEBHOOK_URL,
-                'Webhook URL must be valid URL.'
-            );
+        $error = UrlValidator::webhookUrlError((string) $webhookUrl);
+        if ($error !== null) {
+            $errors[] = $error;
         } else {
             $this->configuration->set(static::FORUMPAY_WEBHOOK_URL, $webhookUrl);
         }

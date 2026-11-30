@@ -1,3 +1,28 @@
+function showForumPayAdminDialog(message, onClose) {
+    if (window.ForumPayAdminDialog) {
+        window.ForumPayAdminDialog.show(message, onClose);
+        return;
+    }
+
+    var text = '';
+    if (message && typeof message === 'object') {
+        if (message.html && window.jQuery) {
+            text = window.jQuery('<div>').html(message.html).text();
+        } else {
+            text = message.text || message.message || message.title || '';
+        }
+    } else {
+        text = message == null ? '' : String(message);
+    }
+
+    if (text) {
+        alert(text);
+    }
+    if (typeof onClose === 'function') {
+        onClose();
+    }
+}
+
 jQuery(document).ready(function($) {
     let baseUrl = '';
     if (!baseUrl) {
@@ -42,19 +67,18 @@ jQuery(document).ready(function($) {
             success: function(response) {
                 $button.prop('disabled', false);
                 $button.text(originalText);
-                if (response?.order_status_changed) {
-                    alert('Order status updated to: ' + response?.status);
-                } else {
-                    alert('No updates');
-                }
-                window.location.reload();
+                const syncMessage = response?.order_status_changed
+                    ? 'Order status updated to: ' + response?.status
+                    : 'No updates';
+                showForumPayAdminDialog(syncMessage, function () {
+                    window.location.reload();
+                });
             },
             error: function(error) {
                 $button.prop('disabled', false);
                 $button.text(originalText);
 
-                var message = "Unknown error occurred. Please contact support.";
-                alert(message);
+                showForumPayAdminDialog("Unknown error occurred. Please contact support.");
             }
         });
     });

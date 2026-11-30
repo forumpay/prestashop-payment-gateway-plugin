@@ -97,7 +97,7 @@ class ConfigurationFormType extends TranslatorAwareType
             ->add('webhook_url', TextType::class, [
                 'label' => $this->trans('Webhook URL:', 'Modules.ForumPay.Admin'),
                 'help' => $this->trans(
-                    'Optional: This URL should point to the endpoint that will handle the webhook events. Typically, it should be: %url% This URL will override the default setting for your Webhook URL on your ForumPay Account. Ensure that the URL is publicly accessible and can handle the incoming webhook events securely.',
+                    'Optional: This HTTPS URL should point to the endpoint that will handle the webhook events. Typically, it should be: %url% This URL will override the default setting for your Webhook URL on your ForumPay Account. Ensure that the URL is publicly accessible and can handle the incoming webhook events securely.',
                     'Modules.ForumPay.Admin',
                     [
                         '%url%' =>  \Context::getContext()->link->getBaseLink() . 'module/forumpay/rest?ajax&act=webhook',
@@ -111,7 +111,7 @@ class ConfigurationFormType extends TranslatorAwareType
             ->add('api_url_override', TextType::class, [
                 'label' => $this->trans('Custom environment URL:', 'Modules.ForumPay.Admin'),
                 'help' => $this->trans(
-                    'Optional: URL to the API server. This value will override the default setting. Only used for debugging.',
+                    'Optional: HTTPS URL to the API server. This value will override the default setting. Only used for debugging.',
                     'Modules.ForumPay.Admin'
                 ),
                 'required' => false,

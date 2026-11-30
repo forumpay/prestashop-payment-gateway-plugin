@@ -24,5 +24,6 @@
 
 {% block javascripts %}
     {{ parent() }}
+    <script src="{{ asset(adminDialog) }}"></script>
     <script src="{{ asset(adminGatewaySettings) }}"></script>
 {% endblock %}

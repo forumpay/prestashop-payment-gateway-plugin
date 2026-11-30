@@ -33,6 +33,7 @@ class ConfigurationController extends FrameworkBundleAdminController
 
         return $this->render('@Modules/forumpay/views/templates/admin/form.html.twig', [
             'configurationForm' => $textForm->createView(),
+            'adminDialog' => '/modules/forumpay/views/js/admin/dialog.js',
             'adminGatewaySettings' => '/modules/forumpay/views/js/admin/admin_gateway_settings.js',
         ]);
 
